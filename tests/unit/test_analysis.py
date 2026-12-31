@@ -258,9 +258,22 @@ class TestGBStructureInit(TestCase):
                 call("compute cna_0 all cna/atom 3.2"),
             ],
         )
-        assert gbs.pylmp.lmp is mock_lmp
+        assert gbs.pylmp.lmp.get_natoms() == 7
         assert gbs.pylmp.system.natoms == 7
         assert gbs.pylmp.computes == [{"style": "cna/atom"}]
+
+    def test_native_lammps_atom_extraction_ignores_unused_slots(self) -> None:
+        """The native adapter must omit unused atom-array capacity."""
+        mock_lammps_module = types.ModuleType("lammps")
+        mock_lmp = MagicMock()
+        mock_lmp.get_natoms.return_value = 2
+        mock_lmp.numpy.extract_atom.return_value = np.array([4, 8, 0, 0, 0])
+        mock_lammps_module.lammps = MagicMock(return_value=mock_lmp)
+
+        with patch.dict("sys.modules", {"lammps": mock_lammps_module}):
+            gbs = GBStructure("lammps", None)
+
+        np.testing.assert_array_equal(gbs.pylmp.lmp.numpy.extract_atom("id"), [4, 8])
 
 
 @pytest.mark.unit
