@@ -12,17 +12,84 @@ import pathlib
 import random
 import types
 import warnings
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import numpy as np
 
 from agility.minimiser import minimise_lmp
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
+
+    from numpy.typing import NDArray
 
 available_backends = Literal["ovito", "pymatgen", "babel", "pyiron", "ase", "lammps"]
 # https://github.com/pyiron/pylammpsmpi
+
+
+class _LammpsAPI(Protocol):
+    """Describe the native LAMMPS methods used by the command adapter."""
+
+    numpy: _LammpsNumpyAPI
+
+    def command(self, command: str) -> None:
+        """Execute a LAMMPS command."""
+
+    def get_natoms(self) -> int:
+        """Return the number of atoms in the current system."""
+
+    def extract_box(
+        self,
+    ) -> tuple[object, object, object, object, object, tuple[int, int, int], object]:
+        """Return the simulation box bounds and periodicity."""
+
+
+class _LammpsNumpyAPI(Protocol):
+    """Describe the native LAMMPS NumPy extraction methods used by the analysis."""
+
+    def extract_atom(self, name: str) -> NDArray[np.generic]:
+        """Extract per-atom data."""
+
+    def extract_compute(self, compute_id: str, style: int, data_type: int) -> NDArray[np.generic]:
+        """Extract compute data."""
+
+
+class _LammpsCommandInterface:
+    """Provide the PyLammps command interface using the native LAMMPS Python API."""
+
+    def __init__(self, lmp: _LammpsAPI) -> None:
+        """Initialize the native LAMMPS instance and track computes created through this adapter."""
+        self.lmp = lmp
+        self._computes: list[dict[str, str]] = []
+
+    @property
+    def computes(self) -> list[dict[str, str]]:
+        """Return the computes created through this adapter."""
+        return self._computes
+
+    @property
+    def system(self) -> types.SimpleNamespace:
+        """Expose the current atom count using the PyLammps system interface."""
+        return types.SimpleNamespace(natoms=self.lmp.get_natoms())
+
+    def __getattr__(self, name: str) -> Callable[..., None]:
+        """Route PyLammps-style methods to native LAMMPS commands."""
+        if name == "image":
+            msg = "Image rendering requires the removed PyLammps/IPyLammps interface."
+            raise NotImplementedError(msg)
+
+        def execute(*args: object, **kwargs: object) -> None:
+            if kwargs:
+                msg = f"LAMMPS command {name!r} does not support keyword arguments."
+                raise TypeError(msg)
+            command = " ".join((name, *(str(arg) for arg in args)))
+            self.lmp.command(command)
+            if name == "compute" and args:
+                fields = str(args[0]).split()
+                if len(fields) >= 3:
+                    self._computes.append({"style": fields[2]})
+
+        return execute
 
 
 class GBStructure:
@@ -54,14 +121,17 @@ class GBStructure:
             else:
                 ipy = False  # Probably standard Python interpreter
 
-            if ipy:
-                from lammps import IPyLammps  # noqa: PLC0415
+            import lammps as lammps_module  # noqa: PLC0415
 
-                self.pylmp = IPyLammps()
-            else:
-                from lammps import PyLammps  # noqa: PLC0415
-
-                self.pylmp = PyLammps()
+            wrapper_name = "IPyLammps" if ipy else "PyLammps"
+            wrapper = getattr(lammps_module, wrapper_name, None)
+            if wrapper is None:
+                wrapper = getattr(lammps_module, "PyLammps", None)
+            self.pylmp = (
+                wrapper()
+                if wrapper is not None
+                else _LammpsCommandInterface(lammps_module.lammps())
+            )
 
         if filename:
             self.read_file(filename, **kwargs)
