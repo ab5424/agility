@@ -94,7 +94,7 @@ lint.isort.required-imports = ["from __future__ import annotations"]
 ]
 
 [tool.ty.rules]
-unresolved-import = "ignore"
+import-not-found = "ignore"
 possibly-unresolved-reference = "warn"
 invalid-type-form = "ignore"
 

@@ -34,11 +34,9 @@ class TestGBStructureLammps(TestCase):
         """Test that the backend attribute is set correctly."""
         assert self.gbs.backend == "lammps"
 
-    def test_init_creates_pylmp(self) -> None:
-        """Test that initializing with the lammps backend creates a PyLammps instance."""
-        from lammps import PyLammps  # noqa: PLC0415
-
-        assert isinstance(self.gbs.pylmp, PyLammps)
+    def test_init_creates_lammps_instance(self) -> None:
+        """Test that initializing with the lammps backend creates a usable LAMMPS instance."""
+        assert callable(self.gbs.pylmp.lmp.command)
 
     def test_invalid_file_type_raises_value_error(self) -> None:
         """Test that _init_lmp raises ValueError for an unrecognised file type."""
