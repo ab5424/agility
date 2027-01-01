@@ -20,7 +20,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The LAMMPS backend supports the native Python API when PyLammps is unavailable.
         os: [ubuntu-latest, windows-latest]
         version:
           - { python: "3.10", resolution: lowest-direct, extra: "tests,ovito,ase,pymatgen" }
