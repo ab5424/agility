@@ -7,7 +7,7 @@ import types
 import warnings
 from importlib.util import find_spec
 from unittest import TestCase
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import numpy as np
 import pytest
@@ -239,6 +239,41 @@ class TestGBStructureInit(TestCase):
         with patch.dict("sys.modules", {"lammps": mock_lammps_module}):
             gbs = GBStructure("lammps", None)
             assert gbs.pylmp is mock_lammps_module.PyLammps.return_value
+
+    def test_init_lammps_uses_native_api_without_pylammps(self) -> None:
+        """The lammps backend must adapt the native API when PyLammps is unavailable."""
+        mock_lammps_module = types.ModuleType("lammps")
+        mock_lmp = MagicMock()
+        mock_lmp.get_natoms.return_value = 7
+        mock_lammps_module.lammps = MagicMock(return_value=mock_lmp)
+
+        with patch.dict("sys.modules", {"lammps": mock_lammps_module}):
+            gbs = GBStructure("lammps", None)
+
+        gbs.pylmp.units("metal")
+        gbs.pylmp.compute("cna_0 all cna/atom 3.2")
+        mock_lmp.command.assert_has_calls(
+            [
+                call("units metal"),
+                call("compute cna_0 all cna/atom 3.2"),
+            ],
+        )
+        assert gbs.pylmp.lmp.get_natoms() == 7
+        assert gbs.pylmp.system.natoms == 7
+        assert gbs.pylmp.computes == [{"style": "cna/atom"}]
+
+    def test_native_lammps_atom_extraction_ignores_unused_slots(self) -> None:
+        """The native adapter must omit unused atom-array capacity."""
+        mock_lammps_module = types.ModuleType("lammps")
+        mock_lmp = MagicMock()
+        mock_lmp.get_natoms.return_value = 2
+        mock_lmp.numpy.extract_atom.return_value = np.array([4, 8, 0, 0, 0])
+        mock_lammps_module.lammps = MagicMock(return_value=mock_lmp)
+
+        with patch.dict("sys.modules", {"lammps": mock_lammps_module}):
+            gbs = GBStructure("lammps", None)
+
+        np.testing.assert_array_equal(gbs.pylmp.lmp.numpy.extract_atom("id"), [4, 8])
 
 
 @pytest.mark.unit

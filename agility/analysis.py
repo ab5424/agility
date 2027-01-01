@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from agility.lammps import LammpsCommandInterface
 from agility.minimiser import minimise_lmp
 
 if TYPE_CHECKING:
@@ -54,14 +55,15 @@ class GBStructure:
             else:
                 ipy = False  # Probably standard Python interpreter
 
-            if ipy:
-                from lammps import IPyLammps  # noqa: PLC0415
+            import lammps as lammps_module  # noqa: PLC0415
 
-                self.pylmp = IPyLammps()
-            else:
-                from lammps import PyLammps  # noqa: PLC0415
-
-                self.pylmp = PyLammps()
+            wrapper_name = "IPyLammps" if ipy else "PyLammps"
+            wrapper = getattr(lammps_module, wrapper_name, None)
+            if wrapper is None:
+                wrapper = getattr(lammps_module, "PyLammps", None)
+            self.pylmp = (
+                wrapper() if wrapper is not None else LammpsCommandInterface(lammps_module.lammps())
+            )
 
         if filename:
             self.read_file(filename, **kwargs)

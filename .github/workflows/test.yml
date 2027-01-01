@@ -20,8 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 24.04 provides the PyLammps API used by the LAMMPS backend.
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         version:
           - { python: "3.10", resolution: lowest-direct, extra: "tests,ovito,ase,pymatgen" }
           - { python: "3.14", resolution: highest, extra: "tests,ovito,ase,pymatgen" }
